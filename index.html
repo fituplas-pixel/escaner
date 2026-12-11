@@ -49,7 +49,12 @@
       <p class="ayuda">Arrastra las esquinas o los lados. Con teclado: Tab para elegir un asa, flechas
         para moverla (Mayús para ir más rápido).</p>
       <footer class="barra-inferior">
-        <button id="toda" class="boton secundario" type="button">Toda la imagen</button>
+        <div class="grupo">
+          <button id="descartar-recorte" class="boton secundario icono" type="button" aria-label="Descartar esta foto" title="Descartar esta foto">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" /><path d="M9 7V4h6v3" /></svg>
+          </button>
+          <button id="toda" class="boton secundario" type="button">Toda la imagen</button>
+        </div>
         <button id="aplicar" class="boton" type="button">Recortar</button>
       </footer>
     </section>
@@ -64,6 +69,9 @@
       <p id="estado" class="estado" role="status" aria-live="polite"></p>
       <footer class="barra-inferior">
         <div class="grupo">
+          <button id="descartar-resultado" class="boton secundario icono" type="button" aria-label="Descartar esta foto" title="Descartar esta foto">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" /><path d="M9 7V4h6v3" /></svg>
+          </button>
           <button id="volver" class="boton secundario" type="button">Recorte</button>
           <button id="girar-izq" class="boton secundario icono" type="button" aria-label="Girar a la izquierda" title="Girar a la izquierda">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 1 1 1.9 8.2" /><path d="M4 3v6h6" /></svg>

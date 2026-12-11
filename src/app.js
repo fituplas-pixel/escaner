@@ -66,6 +66,7 @@ function pintar(img) {
   ctx.drawImage(plana, -img.width / 2, -img.height / 2);
   ctx.restore();
   salida.toBlob((blob) => {
+    if (ultimo !== img) return; // la foto se descarto (o cambio) mientras se codificaba
     if (urlDescarga) URL.revokeObjectURL(urlDescarga);
     urlDescarga = URL.createObjectURL(blob);
     $("descargar").href = urlDescarga;
@@ -207,6 +208,22 @@ for (const b of document.querySelectorAll("[data-filtro]")) {
 }
 
 $("volver").addEventListener("click", () => mostrar("editor"));
+
+/** Descarta la foto en curso (antes o despues de recortar) y vuelve a la lista de hojas del PDF. */
+function descartar() {
+  peticion++; // un filtro que aun este en marcha ya no se pinta
+  foto = plano = ultimo = null;
+  giro = 0;
+  if (urlDescarga) URL.revokeObjectURL(urlDescarga);
+  urlDescarga = null;
+  $("descargar").removeAttribute("href");
+  $("descargar").setAttribute("aria-disabled", "true");
+  $("estado").textContent = "";
+  pintarHojas();
+  mostrar("vacia");
+}
+$("descartar-recorte").addEventListener("click", descartar);
+$("descartar-resultado").addEventListener("click", descartar);
 $("girar-izq").addEventListener("click", () => girar(-1));
 $("girar-der").addEventListener("click", () => girar(1));
 $("anadir").addEventListener("click", () => {
