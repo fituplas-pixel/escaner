@@ -1,11 +1,12 @@
 // Service worker: guarda la app en cache para que funcione sin conexion.
 // Estrategia: cache primero para los archivos de la app; nada de la app sale a la red salvo para
 // actualizarse. Al cambiar cualquier archivo, sube VERSION para que se descargue la nueva version.
-const VERSION = "escaner-v13";
+const VERSION = "escaner-v14";
 const ARCHIVOS = [
   "./",
   "index.html",
   "manifest.webmanifest",
+  "src/almacen.js",
   "src/app.js",
   "src/dni.js",
   "src/editor-recorte.js",

@@ -7,6 +7,7 @@ import { crearPdf } from "./pdf.js";
 import { FiltroParalelo } from "./filtro-paralelo.js";
 import { componerDni, realceColor } from "./dni.js";
 import { Visor } from "./visor.js";
+import { cargar, nuevoId, pedirPersistencia, sincronizar } from "./almacen.js";
 
 const MAX_PIXELES = 12e6; // limite de canvas y memoria de Safari en iPhone (plan C3)
 // Tope de la hoja enderezada: una A4 a ~300 ppp. La referencia entrega 4-6 MP por pagina; por encima
@@ -92,6 +93,7 @@ async function guardarHoja(lienzo, extra = {}, indice = null) {
   const blob = await new Promise((r) => lienzo.toBlob(r, "image/jpeg", 0.92));
   const hoja = {
     ...extra,
+    id: nuevoId(),
     jpeg: new Uint8Array(await blob.arrayBuffer()),
     ancho: lienzo.width,
     alto: lienzo.height,
@@ -119,6 +121,7 @@ function copiaLienzo(origen) {
 
 async function anadirHoja() {
   const salida = $("resultado");
+  pedirPersistencia();
   if (editando !== null) {
     const i = editando;
     await guardarHoja(salida, { edicion: datosEdicion() }, i);
@@ -175,8 +178,20 @@ function boton(texto, etiqueta, accion, desactivado = false) {
   return b;
 }
 
+// Guardado en el dispositivo: no se escribe nada hasta haber leido lo que ya habia guardado.
+let almacenListo = false;
+let almacenFalla = false;
+function persistir() {
+  if (!almacenListo) return;
+  sincronizar(hojas).then(
+    () => { almacenFalla = false; },
+    (e) => { almacenFalla = true; console.warn("No se pudieron guardar las hojas:", e); },
+  );
+}
+
 function pintarHojas() {
   pintarModo();
+  persistir();
   const n = hojas.length;
   $("sin-hojas").hidden = n > 0;
   $("con-hojas").hidden = n === 0;
@@ -218,12 +233,30 @@ function pintarHojas() {
   });
 }
 
+const NOMBRE_PDF = "documento.pdf";
+const archivoPdf = () => new File([crearPdf(hojas)], NOMBRE_PDF, { type: "application/pdf" });
+
+// Compartir (WhatsApp, correo, AirDrop, Archivos...) con el menu del sistema, si el navegador
+// permite compartir archivos. Si no, el boton no se muestra.
+function puedeCompartir() {
+  try {
+    return Boolean(navigator.canShare?.({ files: [new File([new Uint8Array(1)], NOMBRE_PDF, { type: "application/pdf" })] }));
+  } catch { return false; }
+}
+$("compartir").hidden = !puedeCompartir();
+$("compartir").addEventListener("click", async () => {
+  try {
+    await navigator.share({ files: [archivoPdf()], title: "Documento escaneado" });
+  } catch (e) {
+    if (e.name !== "AbortError") alert(`No se pudo compartir: ${e.message}`);
+  }
+});
+
 function guardarPdf() {
-  const pdf = crearPdf(hojas);
-  const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+  const url = URL.createObjectURL(archivoPdf());
   const a = document.createElement("a");
   a.href = url;
-  a.download = "documento.pdf";
+  a.download = NOMBRE_PDF;
   document.body.append(a);
   a.click();
   a.remove();
@@ -394,8 +427,23 @@ $("vaciar").addEventListener("click", () => {
 });
 // Las hojas solo viven en memoria: avisar antes de cerrar o recargar la pagina.
 window.addEventListener("beforeunload", (e) => {
-  if (hojas.length) e.preventDefault();
+  if (hojas.length && (!almacenListo || almacenFalla)) e.preventDefault();
 });
+
+// Recupera las hojas guardadas en el dispositivo la ultima vez.
+cargar().then(
+  (guardadas) => {
+    for (const h of guardadas) h.url = URL.createObjectURL(new Blob([h.jpeg], { type: "image/jpeg" }));
+    hojas.unshift(...guardadas);
+    almacenListo = true;
+    pintarHojas();
+    if (hojas.length) pedirPersistencia();
+  },
+  (e) => {
+    almacenFalla = true;
+    console.warn("No se pudieron leer las hojas guardadas:", e);
+  },
+);
 
 // Modo sin conexion e instalacion (plan D3). Solo en contexto seguro (HTTPS o localhost).
 if ("serviceWorker" in navigator && window.isSecureContext) {
