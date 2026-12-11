@@ -5,6 +5,7 @@ import { EditorRecorte } from "./editor-recorte.js";
 import { enderezar, marcoCompleto } from "./geometria.js";
 import { crearPdf } from "./pdf.js";
 import { FiltroParalelo } from "./filtro-paralelo.js";
+import { componerDni, realceColor } from "./dni.js";
 
 const MAX_PIXELES = 12e6; // limite de canvas y memoria de Safari en iPhone (plan C3)
 // Tope de la hoja enderezada: una A4 a ~300 ppp. La referencia entrega 4-6 MP por pagina; por encima
@@ -12,6 +13,7 @@ const MAX_PIXELES = 12e6; // limite de canvas y memoria de Safari en iPhone (pla
 const MAX_HOJA = 8e6;
 const FILTROS = {
   documento: { color_tinta: 1 }, // fondo blanco, texto negro, sellos y tinta de color con su color
+  color: "color",                // realce suave (tarjetas, fotos): ver realceColor en dni.js
   gris: { color_tinta: 0 },      // todo en gris, como la referencia
   original: null,                // solo recortado y enderezado
 };
@@ -25,7 +27,9 @@ let urlDescarga = null;
 let peticion = 0;
 let giro = 0;          // cuartos de vuelta en sentido horario (0-3)
 let ultimo = null;    // ultima imagen filtrada (sin girar)
-const hojas = [];     // hojas del PDF: {jpeg, ancho, alto, url}
+const hojas = [];     // hojas del PDF: {jpeg, ancho, alto, url, margen?}
+let modo = "hoja";    // "hoja" o "dni" (anverso y reverso en una misma hoja A4)
+let dniAnverso = null; // canvas del anverso ya hecho, a la espera del reverso
 
 const editor = new EditorRecorte($("editor"));
 const filtroParalelo = new FiltroParalelo();
@@ -80,17 +84,61 @@ function girar(paso) {
   if (ultimo) pintar(ultimo);
 }
 
-async function anadirHoja() {
-  const salida = $("resultado");
-  const blob = await new Promise((r) => salida.toBlob(r, "image/jpeg", 0.92));
+async function guardarHoja(lienzo, extra = {}) {
+  const blob = await new Promise((r) => lienzo.toBlob(r, "image/jpeg", 0.92));
   hojas.push({
     jpeg: new Uint8Array(await blob.arrayBuffer()),
-    ancho: salida.width,
-    alto: salida.height,
+    ancho: lienzo.width,
+    alto: lienzo.height,
     url: URL.createObjectURL(blob),
+    ...extra,
   });
+}
+
+function copiaLienzo(origen) {
+  const c = document.createElement("canvas");
+  c.width = origen.width;
+  c.height = origen.height;
+  c.getContext("2d").drawImage(origen, 0, 0);
+  return c;
+}
+
+async function anadirHoja() {
+  const salida = $("resultado");
+  if (modo === "dni" && !dniAnverso) {
+    dniAnverso = copiaLienzo(salida); // falta el reverso
+  } else if (modo === "dni") {
+    // Hoja A4 a tamano real: sin margen en el PDF para que la tarjeta mida 85,6 x 54 mm.
+    await guardarHoja(componerDni(dniAnverso, salida), { margen: 0 });
+    dniAnverso = null;
+  } else {
+    await guardarHoja(salida);
+  }
   pintarHojas();
   mostrar("vacia");
+}
+
+/** Textos y botones que dependen del modo (hoja o DNI) y del paso del DNI. */
+function pintarModo() {
+  const dni = modo === "dni";
+  for (const b of document.querySelectorAll("[data-modo]")) b.setAttribute("aria-pressed", String(b.dataset.modo === modo));
+  $("dni-estado").hidden = !dni;
+  $("dni-cancelar").hidden = !dniAnverso;
+  $("dni-texto").textContent = dniAnverso
+    ? "Anverso listo. Ahora haz la foto del reverso."
+    : "Haz la foto del anverso (la cara con la foto).";
+  const paso = dni ? (dniAnverso ? "DNI · Reverso" : "DNI · Anverso") : "";
+  for (const p of document.querySelectorAll(".paso-dni")) { p.textContent = paso; p.hidden = !dni; }
+  $("anadir").textContent = !dni ? "Añadir al PDF" : dniAnverso ? "Añadir DNI al PDF" : "Siguiente: reverso";
+}
+
+function cambiarModo(nuevo) {
+  if (nuevo === modo) return;
+  if (dniAnverso && !confirm("¿Descartar el anverso del DNI que ya hiciste?")) return;
+  dniAnverso = null;
+  modo = nuevo;
+  filtro = modo === "dni" ? "color" : "documento";
+  pintarModo();
 }
 
 function boton(texto, etiqueta, accion, desactivado = false) {
@@ -105,6 +153,7 @@ function boton(texto, etiqueta, accion, desactivado = false) {
 }
 
 function pintarHojas() {
+  pintarModo();
   const n = hojas.length;
   $("sin-hojas").hidden = n > 0;
   $("con-hojas").hidden = n === 0;
@@ -161,9 +210,10 @@ function aplicarFiltro() {
     b.setAttribute("aria-pressed", String(b.dataset.filtro === filtro));
   }
   const params = FILTROS[filtro];
-  if (!params) {
+  if (!params || params === "color") {
+    peticion++; // un filtro "Documento" en marcha ya no se pinta
     $("estado").textContent = "";
-    pintar(plano);
+    pintar(params ? { width: plano.width, height: plano.height, data: realceColor(plano) } : plano);
     return;
   }
   const id = ++peticion;
@@ -230,6 +280,13 @@ $("anadir").addEventListener("click", () => {
   anadirHoja().catch((e) => { $("estado").textContent = `No se pudo añadir la hoja: ${e.message}`; });
 });
 $("pdf").addEventListener("click", guardarPdf);
+for (const b of document.querySelectorAll("[data-modo]")) b.addEventListener("click", () => cambiarModo(b.dataset.modo));
+$("dni-cancelar").addEventListener("click", () => {
+  if (!confirm("¿Descartar el anverso del DNI que ya hiciste?")) return;
+  dniAnverso = null;
+  pintarModo();
+});
+pintarModo();
 $("vaciar").addEventListener("click", () => {
   if (!confirm(`¿Quitar las ${hojas.length} hojas del PDF?`)) return;
   for (const h of hojas) URL.revokeObjectURL(h.url);

@@ -8,7 +8,8 @@ const MARGEN = 18;
 const texto = (s) => new TextEncoder().encode(s);
 
 /**
- * @param {{jpeg: Uint8Array, ancho: number, alto: number}[]} paginas  JPEG RGB y su tamano en px
+ * @param {{jpeg: Uint8Array, ancho: number, alto: number, margen?: number}[]} paginas  JPEG RGB y su
+ *   tamano en px; margen en puntos (0 = la imagen ocupa la hoja entera, p. ej. el DNI a tamano real)
  * @returns {Uint8Array} bytes del PDF
  */
 export function crearPdf(paginas) {
@@ -30,9 +31,9 @@ export function crearPdf(paginas) {
   const kids = paginas.map((_, i) => `${3 + 3 * i} 0 R`).join(" ");
   objeto(1, ["<< /Type /Catalog /Pages 2 0 R >>"]);
   objeto(2, [`<< /Type /Pages /Count ${n} /Kids [${kids}] >>`]);
-  paginas.forEach(({ jpeg, ancho, alto }, i) => {
+  paginas.forEach(({ jpeg, ancho, alto, margen = MARGEN }, i) => {
     const [pw, ph] = ancho > alto ? [A4[1], A4[0]] : A4;
-    const esc = Math.min((pw - 2 * MARGEN) / ancho, (ph - 2 * MARGEN) / alto);
+    const esc = Math.min((pw - 2 * margen) / ancho, (ph - 2 * margen) / alto);
     const w = ancho * esc, h = alto * esc;
     const x = (pw - w) / 2, y = (ph - h) / 2;
     const pag = 3 + 3 * i, img = pag + 1, cont = pag + 2;

@@ -32,6 +32,14 @@
 
   <main>
     <section id="vista-vacia" class="vista" aria-label="Documento">
+      <div class="modos" role="group" aria-label="Tipo de documento">
+        <button class="filtro" type="button" data-modo="hoja" aria-pressed="true">Hoja</button>
+        <button class="filtro" type="button" data-modo="dni" aria-pressed="false">DNI (2 caras)</button>
+      </div>
+      <div id="dni-estado" class="dni-estado" role="status" aria-live="polite" hidden>
+        <p id="dni-texto"></p>
+        <button id="dni-cancelar" class="boton secundario" type="button" hidden>Cancelar DNI</button>
+      </div>
       <p id="sin-hojas" class="vacia">Haz una foto o abre una imagen del documento.</p>
       <div id="con-hojas" hidden>
         <h2 id="titulo-hojas" class="titulo-hojas"></h2>
@@ -45,6 +53,7 @@
     </section>
 
     <section id="vista-editor" class="vista" hidden aria-label="Ajustar recorte">
+      <p class="paso-dni" hidden></p>
       <div id="editor" class="lienzo-editor"></div>
       <p class="ayuda">Arrastra las esquinas o los lados. Con teclado: Tab para elegir un asa, flechas
         para moverla (Mayús para ir más rápido).</p>
@@ -60,9 +69,11 @@
     </section>
 
     <section id="vista-resultado" class="vista" hidden aria-label="Resultado">
+      <p class="paso-dni" hidden></p>
       <div class="lienzo-resultado"><canvas id="resultado"></canvas></div>
       <div class="filtros" role="group" aria-label="Filtro">
         <button class="filtro" type="button" data-filtro="documento" aria-pressed="true">Documento</button>
+        <button class="filtro" type="button" data-filtro="color" aria-pressed="false">Color</button>
         <button class="filtro" type="button" data-filtro="gris" aria-pressed="false">Gris</button>
         <button class="filtro" type="button" data-filtro="original" aria-pressed="false">Original</button>
       </div>
