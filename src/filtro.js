@@ -26,6 +26,23 @@ export const PARAMS = Object.freeze({
   motas_area: 0.002,
   motas_radio: 0.006,
   motas_umbral: 200,
+  // Fotos e ilustraciones impresas: zonas donde el "papel" estimado sale oscuro (el cierre no puede
+  // borrar areas oscuras grandes) y hay mucho detalle. Ahi dividir por el fondo las quema, asi que
+  // se dejan con su color natural (solo se aclara el papel). foto = 0 desactiva la deteccion.
+  foto: 1.0,
+  foto_papel: 0.80,     // fondo / papel por debajo de esto: candidato a foto (las sombras lisas no llegan a sembrar)
+  foto_densidad: 0.38,  // densidad media de detalle que siembra una foto
+  foto_negro: 0.03,     // niveles de la foto (fraccion del papel): negro
+  foto_blanco: 0.93,    // y blanco: el papel junto a la foto sale blanco, sin escalon con el resto
+  // Rellenos de color (resaltados, recuadros): el fondo se toma del papel de alrededor.
+  relleno: 1.0,
+  relleno_croma: [0.18, 0.28], // croma relativa del fondo: hasta aqui papel (sombras incluidas: <= 0,12)
+  relleno_negro: 0.05,      // el relleno se pinta con su color natural: niveles suaves
+  relleno_blanco: 0.97,
+  relleno_saturacion: 1.5,  // realce del color sin llegar al fosforescente
+  relleno_fino_croma: [0.25, 0.4], // croma relativa (copia 1/8) de un relleno fino
+  relleno_fino_claro: 0.6,         // y su claridad minima (los sellos y firmas son tinta oscura)
+  relleno_tinta: [0.45, 0.65], // gris por debajo: tinta encima del relleno (contraste de documento)
 });
 
 const impar = (n) => Math.max(3, Math.round(n) | 1);
@@ -251,7 +268,145 @@ export function fondoDeReducida(peq, p) {
   let f = morfologia(morfologia(peq, el, true), el, false); // cierre: borra la tinta oscura
   f = mediana(f, impar(lado * p.k_mediana));
   f.data = gaussiano(f.data, f.w, f.h, 3, lado * 0.01);
+  f.foto = null;
+  if (p.foto > 0) Object.assign(f, mapaFoto(peq, f, p));
+  // Despues de buscar fotos (que necesitan el fondo oscuro de la foto tal cual).
+  f.relleno = null;
+  if (p.relleno > 0) Object.assign(f, fondoSinRellenos(f, p, peq));
   return f;
+}
+
+/**
+ * Los rellenos de color grandes (resaltados amarillos, recuadros naranjas) son mas anchos que el
+ * cierre, asi que el fondo los toma por papel y la division los deja casi blancos con un borde
+ * fosforescente. El papel, aun en sombra, es casi neutro respecto a su propio tinte; donde el fondo
+ * tiene color se sustituye por el papel neutro de alrededor (convolucion normalizada). Si ningun
+ * punto del fondo tiene color (relleno_croma), el fondo no cambia.
+ */
+function fondoSinRellenos(fondo, p, peq) {
+  const { data: fd, w, h } = fondo, N = w * h, lado = Math.max(w, h);
+  const papel = [0, 1, 2].map((c) => Math.max(1, percentil(fd, 3, c, 0.9)));
+  const [c0, c1] = p.relleno_croma;
+  let m = new Float32Array(N), hay = false;
+  for (let i = 0; i < N; i++) {
+    const q0 = fd[i * 3] / papel[0], q1 = fd[i * 3 + 1] / papel[1], q2 = fd[i * 3 + 2] / papel[2];
+    const g = Math.max((q0 + q1 + q2) / 3, 0.05);
+    const cr = (Math.max(q0, q1, q2) - Math.min(q0, q1, q2)) / g;
+    const t = Math.min(1, Math.max(0, (cr - c0) / (c1 - c0)));
+    m[i] = 1 - t * t * (3 - 2 * t); // 1 = papel, 0 = relleno de color
+    if (m[i] < 1) hay = true;
+  }
+  const finos = rellenosFinos(peq, fd, w, h, papel, p);
+  if (!hay) return { data: fd, relleno: finos };
+  m = morfo1(m, w, h, elipse(impar(lado * 0.015)), false); // incluye el borde difuso del relleno
+  const out = new Float32Array(fd.length);
+  // Papel de alrededor, a dos escalas: la cercana y, si no hay papel cerca, la lejana.
+  const den1 = gaussiano(m, w, h, 1, lado * 0.04, 3), den2 = gaussiano(m, w, h, 1, lado * 0.15, 3);
+  const pm = new Float32Array(N);
+  for (let c = 0; c < 3; c++) {
+    for (let i = 0; i < N; i++) pm[i] = fd[i * 3 + c] * m[i];
+    const num1 = gaussiano(pm, w, h, 1, lado * 0.04, 3), num2 = gaussiano(pm, w, h, 1, lado * 0.15, 3);
+    for (let i = 0; i < N; i++) {
+      const k = m[i];
+      if (k >= 1) { out[i * 3 + c] = fd[i * 3 + c]; continue; }
+      const cerca = den1[i] > 0.05 ? num1[i] / den1[i] : null;
+      const lejos = den2[i] > 0.02 ? num2[i] / den2[i] : papel[c];
+      const t = Math.min(1, den1[i] / 0.2); // con poco papel cerca, mezcla con el lejano
+      const alrededor = cerca === null ? lejos : cerca * t + lejos * (1 - t);
+      out[i * 3 + c] = fd[i * 3 + c] * k + alrededor * (1 - k);
+    }
+  }
+  const relleno = new Float32Array(N);
+  for (let i = 0; i < N; i++) relleno[i] = Math.max(1 - m[i], finos ? finos[i] : 0);
+  return { data: out, relleno };
+}
+
+/**
+ * Rellenos de color mas finos que el cierre (franjas resaltadas, recuadros pequenos): en la copia
+ * reducida (1/8) son pixeles claros con color respecto al fondo, y siguen ahi tras una erosion 3x3.
+ * Los trazos finos (sellos, firmas, tinta azul) se mezclan con el papel al reducir y la erosion los
+ * quita, asi que no cuentan. Devuelve el peso (0..1) o null si no hay ninguno.
+ */
+function rellenosFinos(peq, fd, w, h, papel, p) {
+  const N = w * h, [c0, c1] = p.relleno_fino_croma;
+  let r = new Float32Array(N), hay = false;
+  for (let i = 0; i < N; i++) {
+    const q = [0, 1, 2].map((c) => peq.data[i * 3 + c] / Math.max(fd[i * 3 + c], 1));
+    const g = (q[0] + q[1] + q[2]) / 3;
+    if (g < p.relleno_fino_claro) continue;
+    const cr = (Math.max(...q) - Math.min(...q)) / g;
+    const t = Math.min(1, Math.max(0, (cr - c0) / (c1 - c0)));
+    r[i] = t * t * (3 - 2 * t);
+  }
+  r = morfo1(r, w, h, elipse(3), false);
+  for (let i = 0; i < N; i++) if (r[i] > 0) { hay = true; break; }
+  if (!hay) return null;
+  r = morfo1(r, w, h, elipse(3), true); // devuelve el tamano tras la erosion
+  return r;
+}
+
+/** Percentil q de un canal c de un mapa de n canales intercalados. */
+function percentil(data, n, c, q) {
+  const v = new Float32Array(data.length / n);
+  for (let i = 0; i < v.length; i++) v[i] = data[i * n + c];
+  v.sort();
+  return v[Math.floor(q * (v.length - 1))];
+}
+
+/**
+ * Peso de "foto" (0..1) en el tamano del fondo, o foto = null si no hay ninguna. Candidatas: zonas
+ * donde el fondo es oscuro respecto al papel. Semillas: candidatas con mucho detalle (tinta densa
+ * respecto al fondo). La foto es lo conectado a una semilla dentro de las candidatas, cerrado y
+ * suavizado. Una sombra lisa con texto normal no llega a sembrar, asi que no cambia nada.
+ */
+function mapaFoto(peq, fondo, p) {
+  const { w, h } = fondo, N = w * h, lado = Math.max(w, h), fd = fondo.data;
+  const papel = [0, 1, 2].map((c) => Math.max(1, percentil(fd, 3, c, 0.9)));
+  const gPapel = (papel[0] + papel[1] + papel[2]) / 3;
+  const cand = new Uint8Array(N), oscu = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const gf = (fd[i * 3] + fd[i * 3 + 1] + fd[i * 3 + 2]) / 3;
+    const gp = (peq.data[i * 3] + peq.data[i * 3 + 1] + peq.data[i * 3 + 2]) / 3;
+    cand[i] = gf < p.foto_papel * gPapel ? 1 : 0;
+    oscu[i] = Math.max(0, 1 - gp / Math.max(gf, 1));
+  }
+  const dens = cajaMedia(oscu, w, h, impar(lado * 0.04));
+  const region = new Uint8Array(N), pila = [];
+  for (let i = 0; i < N; i++) if (cand[i] && dens[i] > p.foto_densidad) { region[i] = 1; pila.push(i); }
+  if (!pila.length) return { foto: null, papel };
+  while (pila.length) {
+    const i = pila.pop(), x = i % w, y = (i / w) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const j = yy * w + xx;
+      if (cand[j] && !region[j]) { region[j] = 1; pila.push(j); }
+    }
+  }
+  let m = Float32Array.from(region);
+  const el = elipse(impar(lado * 0.03));
+  m = morfo1(morfo1(m, w, h, el, true), w, h, el, false); // cierre: tapa huecos (brillos, cascos)
+  // Cubre el borde de la foto (cabezas, cascos) con holgura: fuera de ella el papel sale blanco
+  // igual (papel / papel = 1), y el paso al resultado de documento queda en papel liso.
+  m = morfo1(m, w, h, elipse(impar(lado * 0.045)), true);
+  m = gaussiano(m, w, h, 1, Math.max(1, lado * 0.008), 4);
+  return { foto: m, papel };
+}
+
+/** Media en una ventana k x k (borde replicado) de un canal. */
+function cajaMedia(data, w, h, k) {
+  const r = k >> 1, tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0;
+    for (let d = -r; d <= r; d++) s += data[y * w + Math.min(w - 1, Math.max(0, x + d))];
+    tmp[y * w + x] = s / k;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0;
+    for (let d = -r; d <= r; d++) s += tmp[Math.min(h - 1, Math.max(0, y + d)) * w + x];
+    out[y * w + x] = s / k;
+  }
+  return out;
 }
 
 /** Tablas de interpolacion bilineal en x (centros de pixel, como cv2.resize INTER_LINEAR). */
@@ -462,11 +617,16 @@ function filtrarBloque(src, ys, prep, y0, y1, dest, dy0) {
   const N = w * hl;
   const conColor = p.color_tinta > 0;
   const out = prestar("out", N * 3), gris = prestar("gris", N), croma = conColor ? prestar("croma", N) : null;
-  niveles(out, gris, croma, new FilasNorm(src, fondo, w, h, ys), filasMapa(prep.blanco, w, h),
+  const norm = new FilasNorm(src, fondo, w, h, ys);
+  niveles(out, gris, croma, norm, filasMapa(prep.blanco, w, h),
     filasMapa(prep.factor, w, h), a, hl, w, p.negro, 1 / Math.max(p.blanco - p.negro, 1e-3), p.gamma);
+  // Fotos: mezcla hacia el color natural (solo si el documento tiene alguna; si no, nada cambia).
+  const foto = fondo.foto ? prestar("foto", N) : null;
+  if (fondo.relleno) mezclarRelleno(out, gris, croma, norm, new FilasMapa(fondo.relleno, fondo.w, fondo.h, w, h), a, hl, w, p);
+  if (foto) mezclarFoto(out, gris, croma, foto, norm, new FilasMapa(fondo.foto, fondo.w, fondo.h, w, h), fondo.papel, a, hl, w, p);
   // out: gris, y donde hay croma clara, el color.
   mezclarColor(out, gris, conColor ? gaussiano(croma, w, hl, 1, 1.0, 4, null, "cb") : null, N, p);
-  if (p.afinar > 0) afinar(out, w, hl, p.afinar);
+  if (p.afinar > 0) afinar(out, w, hl, p.afinar, foto);
   // Solo se escriben las filas propias del bloque (sin el margen).
   const f0 = y0 - a, f1 = y1 - a, o = (y0 - dy0) * w * 4 - f0 * w * 4;
   if (p.nitidez > 0) {
@@ -484,9 +644,68 @@ function filtrarBloque(src, ys, prep, y0, y1, dest, dy0) {
         bc[c] = br;
       }
     }
-    salidaNitida(dest, o, out, bc[0], bc[1], bc[2], f0 * w, f1 * w, p.nitidez);
+    salidaNitida(dest, o, out, bc[0], bc[1], bc[2], f0 * w, f1 * w, p.nitidez, foto);
   } else {
-    salidaNitida(dest, o, out, null, null, null, f0 * w, f1 * w, 0);
+    salidaNitida(dest, o, out, null, null, null, f0 * w, f1 * w, 0, null);
+  }
+}
+
+/**
+ * En los rellenos de color, los tonos claros toman el color natural (foto / fondo con niveles suaves)
+ * con un realce moderado de saturacion, en vez de los niveles fuertes por canal que lo vuelven
+ * fosforescente. La tinta oscura encima del relleno conserva el contraste de documento.
+ */
+function mezclarRelleno(out, gris, croma, norm, rellenoEn, a, hl, w, p) {
+  const n0 = p.relleno_negro, esc = 1 / Math.max(p.relleno_blanco - n0, 1e-3), s = p.relleno_saturacion;
+  const [t0, t1] = p.relleno_tinta, it = 1 / Math.max(t1 - t0, 1e-3);
+  const nat = [0, 0, 0];
+  for (let y = 0; y < hl; y++) {
+    const rf = rellenoEn.fila(a + y), v = norm.fila(a + y);
+    for (let x = 0; x < w; x++) {
+      const r = Math.min(1, Math.max(0, rf[x]));
+      if (r <= 0) continue;
+      const i = y * w + x;
+      let g = 0;
+      for (let c = 0; c < 3; c++) g += (nat[c] = Math.min(1, Math.max(0, (v[x * 3 + c] - n0) * esc)));
+      g /= 3;
+      const u = Math.min(1, Math.max(0, (g - t0) * it)), k = r * u * u * (3 - 2 * u);
+      if (k <= 0) continue;
+      let suma = 0;
+      for (let c = 0; c < 3; c++) {
+        const col = Math.min(1, Math.max(0, g + (nat[c] - g) * s));
+        const val = out[i * 3 + c] * (1 - k) + col * k;
+        out[i * 3 + c] = val;
+        suma += val;
+      }
+      gris[i] = suma / 3;
+      if (croma) croma[i] = Math.max(croma[i], k);
+    }
+  }
+}
+
+/**
+ * En las fotos, out = mezcla del resultado de documento y del color natural (foto / papel, con un
+ * negro suave), segun el peso de foto. Guarda el peso por pixel en `foto` y fuerza el color ahi.
+ */
+function mezclarFoto(out, gris, croma, foto, norm, fotoEn, papel, a, hl, w, p) {
+  const { src, ys } = norm, n0 = p.foto_negro, esc = 1 / Math.max(p.foto_blanco - n0, 1e-3);
+  const ip = papel.map((v) => 1 / v);
+  for (let y = 0; y < hl; y++) {
+    const fw = fotoEn.fila(a + y), fila = (a + y - ys) * w;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, k = Math.min(1, Math.max(0, fw[x]));
+      foto[i] = k;
+      if (k <= 0) continue;
+      let suma = 0;
+      for (let c = 0; c < 3; c++) {
+        const nat = Math.min(1, Math.max(0, (src[(fila + x) * 4 + c] * ip[c] - n0) * esc));
+        const v = out[i * 3 + c] * (1 - k) + nat * k;
+        out[i * 3 + c] = v;
+        suma += v;
+      }
+      gris[i] = suma / 3;
+      if (croma) croma[i] = Math.max(croma[i], k);
+    }
   }
 }
 
@@ -547,13 +766,15 @@ function sumar(a, b, N) {
 }
 
 /** Escribe en dest los pixeles [i0, i1) de out con el realce de nitidez (b* = desenfoques). */
-function salidaNitida(dest, o, out, b0, b1, b2, i0, i1, nitidez) {
+function salidaNitida(dest, o, out, b0, b1, b2, i0, i1, nitidez, foto) {
   for (let i = i0; i < i1; i++) {
+    // En las fotos el realce es mucho menor: con 2,0 los rostros y la ropa se ven "dibujados".
+    const nit = foto ? nitidez * (1 - 0.8 * foto[i]) : nitidez;
     for (let c = 0; c < 3; c++) {
       let v = out[i * 3 + c];
       if (nitidez > 0) {
         const bl = c === 0 ? b0[i] : c === 1 ? b1[i] : b2[i];
-        v = Math.min(1, Math.max(0, v + nitidez * (v - bl)));
+        v = Math.min(1, Math.max(0, v + nit * (v - bl)));
       }
       dest[o + i * 4 + c] = Math.floor(v * 255 + 0.5);
     }
@@ -566,7 +787,7 @@ function salidaNitida(dest, o, out, b0, b1, b2, i0, i1, nitidez) {
  * Elemento en cruz (la elipse 3x3 de OpenCV): dilatacion en gris por canal, erosion del gris
  * dilatado (nucleo de los trazos que sobreviven) y dilatacion de ese nucleo (zona a afinar).
  */
-function afinar(out, w, h, peso) {
+function afinar(out, w, h, peso, foto = null) {
   const N = w * h;
   const d = prestar("af.d", N * 3), dg = prestar("af.dg", N);
   const nucleo = prestar("af.nucleo", N, Uint8Array), zona = prestar("af.zona", N, Uint8Array);
@@ -607,7 +828,8 @@ function afinar(out, w, h, peso) {
   }
   for (let i = 0; i < N; i++) {
     if (!zona[i]) continue;
-    for (let c = 0; c < 3; c++) out[i * 3 + c] = out[i * 3 + c] * (1 - peso) + d[i * 3 + c] * peso;
+    const k = foto ? peso * (1 - foto[i]) : peso; // las fotos no se afinan
+    for (let c = 0; c < 3; c++) out[i * 3 + c] = out[i * 3 + c] * (1 - k) + d[i * 3 + c] * k;
   }
 }
 

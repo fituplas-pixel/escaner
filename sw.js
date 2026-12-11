@@ -1,7 +1,7 @@
 // Service worker: guarda la app en cache para que funcione sin conexion.
 // Estrategia: cache primero para los archivos de la app; nada de la app sale a la red salvo para
 // actualizarse. Al cambiar cualquier archivo, sube VERSION para que se descargue la nueva version.
-const VERSION = "escaner-v7";
+const VERSION = "escaner-v9";
 const ARCHIVOS = [
   "./",
   "index.html",
