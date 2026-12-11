@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#16171a">
+  <title>Escáner de documentos</title>
+  <meta name="description" content="Escanea documentos: recorte, filtro y PDF, todo en el dispositivo.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Escáner">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="iconos/icono-192.png">
+  <link rel="apple-touch-icon" href="iconos/apple-touch-icon.png">
+  <link rel="stylesheet" href="src/estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <h1>Escáner</h1>
+    <div class="acciones-archivo">
+      <label class="boton">
+        <input id="camara" type="file" accept="image/*" capture="environment" hidden>
+        Cámara
+      </label>
+      <label class="boton secundario">
+        <input id="archivo" type="file" accept="image/*" hidden>
+        Abrir foto
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <section id="vista-vacia" class="vista" aria-label="Documento">
+      <p id="sin-hojas" class="vacia">Haz una foto o abre una imagen del documento.</p>
+      <div id="con-hojas" hidden>
+        <h2 id="titulo-hojas" class="titulo-hojas"></h2>
+        <ol id="hojas" class="hojas"></ol>
+        <p class="ayuda">Para añadir otra hoja, usa «Cámara» o «Abrir foto».</p>
+      </div>
+      <footer id="acciones-pdf" class="barra-inferior" hidden>
+        <button id="vaciar" class="boton secundario" type="button">Vaciar</button>
+        <button id="pdf" class="boton" type="button">Guardar PDF</button>
+      </footer>
+    </section>
+
+    <section id="vista-editor" class="vista" hidden aria-label="Ajustar recorte">
+      <div id="editor" class="lienzo-editor"></div>
+      <p class="ayuda">Arrastra las esquinas o los lados. Con teclado: Tab para elegir un asa, flechas
+        para moverla (Mayús para ir más rápido).</p>
+      <footer class="barra-inferior">
+        <button id="toda" class="boton secundario" type="button">Toda la imagen</button>
+        <button id="aplicar" class="boton" type="button">Recortar</button>
+      </footer>
+    </section>
+
+    <section id="vista-resultado" class="vista" hidden aria-label="Resultado">
+      <div class="lienzo-resultado"><canvas id="resultado"></canvas></div>
+      <div class="filtros" role="group" aria-label="Filtro">
+        <button class="filtro" type="button" data-filtro="documento" aria-pressed="true">Documento</button>
+        <button class="filtro" type="button" data-filtro="gris" aria-pressed="false">Gris</button>
+        <button class="filtro" type="button" data-filtro="original" aria-pressed="false">Original</button>
+      </div>
+      <p id="estado" class="estado" role="status" aria-live="polite"></p>
+      <footer class="barra-inferior">
+        <div class="grupo">
+          <button id="volver" class="boton secundario" type="button">Recorte</button>
+          <button id="girar-izq" class="boton secundario icono" type="button" aria-label="Girar a la izquierda" title="Girar a la izquierda">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 1 1 1.9 8.2" /><path d="M4 3v6h6" /></svg>
+          </button>
+          <button id="girar-der" class="boton secundario icono" type="button" aria-label="Girar a la derecha" title="Girar a la derecha">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9a8 8 0 1 0-1.9 8.2" /><path d="M20 3v6h-6" /></svg>
+          </button>
+        </div>
+        <div class="grupo">
+          <a id="descargar" class="boton secundario" download="documento.jpg">JPG</a>
+          <button id="anadir" class="boton" type="button">Añadir al PDF</button>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

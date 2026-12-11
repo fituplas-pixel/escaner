@@ -1,0 +1,201 @@
+:root {
+  --fondo: #16171a;
+  --superficie: #22242a;
+  --texto: #f2f2f0;
+  --texto-suave: #a9abb2;
+  --recorte-acento: #ffb020;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; margin: 0; }
+
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--fondo);
+  color: var(--texto);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+}
+
+h1 { font-size: 1.15rem; margin: 0; font-weight: 600; }
+
+main { flex: 1; display: flex; min-height: 0; }
+
+.vista, .vacia { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.vista[hidden], .vacia[hidden], [hidden] { display: none !important; }
+
+.vacia { align-items: center; justify-content: center; color: var(--texto-suave); padding: 24px; text-align: center; }
+
+.acciones-archivo { display: flex; gap: 8px; }
+
+.boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--recorte-acento);
+  color: #1b1405;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.boton.secundario { background: var(--superficie); color: var(--texto); }
+.boton:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+.barra-inferior {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.barra-inferior { flex-wrap: wrap; }
+.grupo { display: flex; gap: 8px; }
+
+.boton.icono { width: 44px; padding: 0; }
+.boton.icono svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ayuda { margin: 0; padding: 0 16px; font-size: 0.8rem; color: var(--texto-suave); }
+
+/* ------------------------------------------------------------ editor de recorte */
+
+.lienzo-editor { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+
+.editor-recorte { touch-action: none; user-select: none; -webkit-user-select: none; }
+
+.editor-foto, .editor-capa, .editor-lupa { position: absolute; }
+.editor-capa { inset: 0; }
+
+.editor-sombra { fill: rgb(0 0 0 / 0.5); }
+
+.editor-contorno {
+  fill: none;
+  stroke: var(--recorte-acento);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.editor-asa { cursor: grab; outline: none; }
+.editor-asa.activa { cursor: grabbing; }
+.editor-asa-zona { fill: transparent; }
+.editor-asa-marca {
+  fill: #fff;
+  stroke: var(--recorte-acento);
+  stroke-width: 3;
+  transition: transform 120ms ease-out;
+}
+.editor-asa.activa .editor-asa-marca,
+.editor-asa:focus-visible .editor-asa-marca { transform: scale(1.3); }
+.editor-asa:focus-visible .editor-asa-marca { stroke: #fff; fill: var(--recorte-acento); }
+
+.editor-lupa {
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.editor-lupa.visible { opacity: 1; }
+
+/* ------------------------------------------------------------ resultado */
+
+.lienzo-resultado {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.lienzo-resultado canvas { max-width: 100%; max-height: 100%; background: #fff; }
+
+/* ------------------------------------------------------------ filtros */
+
+.filtros { display: flex; justify-content: center; gap: 8px; padding: 4px 16px 0; }
+
+.filtro {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #3a3d45;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  cursor: pointer;
+}
+.filtro[aria-pressed="true"] { background: var(--texto); color: var(--fondo); border-color: var(--texto); }
+.filtro:focus-visible { outline: 3px solid var(--recorte-acento); outline-offset: 2px; }
+
+.estado { min-height: 1.2em; margin: 6px 0 0; text-align: center; font-size: 0.85rem; color: var(--texto-suave); }
+
+.boton[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+
+/* ------------------------------------------------------------ hojas del PDF */
+
+#con-hojas { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 8px; }
+
+.titulo-hojas { font-size: 1rem; font-weight: 600; margin: 4px 0 12px; }
+
+.hojas {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.hoja {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--superficie);
+}
+.hoja img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; background: #2e3138; border-radius: 6px; }
+.hoja-pie { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.hoja-num { font-size: 0.85rem; color: var(--texto-suave); padding-left: 4px; }
+.hoja-botones { display: flex; gap: 2px; }
+.hoja-botones button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--texto);
+  font: inherit;
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+.hoja-botones button:hover { background: #2e3138; }
+.hoja-botones button:disabled { opacity: 0.3; cursor: default; background: transparent; }
+.hoja-botones button:focus-visible { outline: 2px solid var(--recorte-acento); }
+
+@media (prefers-reduced-motion: reduce) {
+  .editor-asa-marca, .editor-lupa { transition: none; }
+}
