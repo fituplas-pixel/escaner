@@ -56,6 +56,71 @@ async function abrir(archivo, esquinas = null) {
   giro = 0;
   mostrar("editor");
   editor.cargar(foto, esquinas ?? marcoCompleto(foto.width, foto.height));
+  $("estado-recorte").textContent = "";
+  $("detectar").removeAttribute("aria-disabled");
+  if (!esquinas) detectarEnEditor(); // una foto nueva empieza con la hoja detectada
+}
+
+/* ------------------------------------------------------------ deteccion automatica de la hoja */
+
+// Lado mayor de la copia que se manda al worker: la deteccion trabaja a 640 px, asi que basta con
+// el doble (reducirla aqui con el canvas es rapido y evita copiar una foto de 12 MP).
+const LADO_DETECCION = 1280;
+let trabajadorDeteccion = null;
+let peticionDeteccion = 0;
+
+function detectar(lienzo) {
+  trabajadorDeteccion ??= new Worker(new URL("./deteccion-worker.js", import.meta.url), { type: "module" });
+  const f = Math.min(1, LADO_DETECCION / Math.max(lienzo.width, lienzo.height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(lienzo.width * f));
+  c.height = Math.max(1, Math.round(lienzo.height * f));
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(lienzo, 0, 0, c.width, c.height);
+  const imagen = ctx.getImageData(0, 0, c.width, c.height);
+  const id = ++peticionDeteccion;
+  return new Promise((resolver, rechazar) => {
+    const alRecibir = ({ data }) => {
+      if (data.id !== id) return;
+      trabajadorDeteccion.removeEventListener("message", alRecibir);
+      if (data.error) return rechazar(new Error(data.error));
+      // De centros de pixel de la copia a la foto de trabajo.
+      const sx = lienzo.width / c.width, sy = lienzo.height / c.height;
+      resolver({
+        id,
+        detectado: data.detectado,
+        esquinas: data.esquinas.map(([x, y]) => [(x + 0.5) * sx - 0.5, (y + 0.5) * sy - 0.5]),
+      });
+    };
+    trabajadorDeteccion.addEventListener("message", alRecibir);
+    trabajadorDeteccion.postMessage({ id, imagen: { data: imagen.data, width: c.width, height: c.height } }, [imagen.data.buffer]);
+  });
+}
+
+/** Busca la hoja en la foto del editor y coloca las esquinas, salvo que el usuario ya las movio. */
+async function detectarEnEditor(forzar = false) {
+  const lienzo = foto;
+  if (!lienzo) return;
+  const antes = JSON.stringify(editor.obtener());
+  const estado = $("estado-recorte");
+  estado.textContent = "Buscando la hoja…";
+  $("detectar").setAttribute("aria-disabled", "true");
+  try {
+    const r = await detectar(lienzo);
+    if (r.id !== peticionDeteccion || foto !== lienzo) return; // otra foto u otra deteccion
+    if (!forzar && JSON.stringify(editor.obtener()) !== antes) { estado.textContent = ""; return; }
+    if (r.detectado) {
+      editor.establecer(r.esquinas);
+      estado.textContent = "Hoja detectada. Ajusta las esquinas si hace falta.";
+    } else {
+      estado.textContent = "No encontré la hoja: ajusta las esquinas a mano.";
+    }
+  } catch (e) {
+    if (foto === lienzo) estado.textContent = `No se pudo detectar la hoja: ${e.message}`;
+  } finally {
+    if (foto === lienzo) $("detectar").removeAttribute("aria-disabled");
+  }
 }
 
 function pintar(img) {
@@ -300,7 +365,13 @@ for (const id of ["camara", "archivo"]) {
   });
 }
 
-$("toda").addEventListener("click", () => editor.establecer(marcoCompleto(foto.width, foto.height)));
+$("toda").addEventListener("click", () => {
+  peticionDeteccion++; // una deteccion en curso ya no mueve las esquinas
+  $("detectar").removeAttribute("aria-disabled");
+  $("estado-recorte").textContent = "";
+  editor.establecer(marcoCompleto(foto.width, foto.height));
+});
+$("detectar").addEventListener("click", () => detectarEnEditor(true));
 
 $("aplicar").addEventListener("click", () => {
   const ctx = foto.getContext("2d", { willReadFrequently: true });
