@@ -9,6 +9,17 @@ const NOMBRES_LADO = ["superior", "derecho", "inferior", "izquierdo"];
 const LUPA_LADO = 132;   // px de pantalla
 const LUPA_ZOOM = 3;     // aumento respecto a la vista
 
+/**
+ * Recorta la ventana de origen (sx, sy, sw, sh) a una imagen de ancho x alto. Devuelve la parte
+ * valida y su desplazamiento (dx, dy) dentro de la ventana, en px de imagen; null si no hay nada.
+ */
+export function recorteFuente(sx, sy, sw, sh, ancho, alto) {
+  const x0 = Math.max(0, sx), y0 = Math.max(0, sy);
+  const x1 = Math.min(ancho, sx + sw), y1 = Math.min(alto, sy + sh);
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { sx: x0, sy: y0, sw: x1 - x0, sh: y1 - y0, dx: x0 - sx, dy: y0 - sy };
+}
+
 function nodo(tipo, atributos = {}, padre = null) {
   const n = document.createElementNS(SVG, tipo);
   for (const [k, v] of Object.entries(atributos)) n.setAttribute(k, v);
@@ -227,11 +238,13 @@ export class EditorRecorte {
     ctx.fillStyle = "#111";
     ctx.fillRect(0, 0, lado, lado);
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(
-      this.imagen, punto[0] - ventana / 2, punto[1] - ventana / 2, ventana, ventana, 0, 0, lado, lado,
-    );
-    // Contorno del recorte dentro de la lupa.
     const f = lado / ventana;
+    // Junto al borde de la foto la ventana se sale de la imagen. Safari (iPhone) no recorta bien un
+    // origen fuera de la imagen en drawImage: estira la parte valida a toda la lupa y la desplaza
+    // respecto a la cruz. Por eso se recorta aqui y se dibuja solo la parte que existe.
+    const r = recorteFuente(punto[0] - ventana / 2, punto[1] - ventana / 2, ventana, ventana, this.ancho, this.alto);
+    if (r) ctx.drawImage(this.imagen, r.sx, r.sy, r.sw, r.sh, r.dx * f, r.dy * f, r.sw * f, r.sh * f);
+    // Contorno del recorte dentro de la lupa.
     const local = this.esquinas.map(([x, y]) => [(x - punto[0]) * f + lado / 2, (y - punto[1]) * f + lado / 2]);
     ctx.strokeStyle = getComputedStyle(this.contenedor).getPropertyValue("--recorte-acento") || "#ffb020";
     ctx.lineWidth = 2;
