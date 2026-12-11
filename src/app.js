@@ -6,6 +6,7 @@ import { enderezar, marcoCompleto } from "./geometria.js";
 import { crearPdf } from "./pdf.js";
 import { FiltroParalelo } from "./filtro-paralelo.js";
 import { componerDni, realceColor } from "./dni.js";
+import { Visor } from "./visor.js";
 
 const MAX_PIXELES = 12e6; // limite de canvas y memoria de Safari en iPhone (plan C3)
 // Tope de la hoja enderezada: una A4 a ~300 ppp. La referencia entrega 4-6 MP por pagina; por encima
@@ -30,6 +31,8 @@ let ultimo = null;    // ultima imagen filtrada (sin girar)
 const hojas = [];     // hojas del PDF: {jpeg, ancho, alto, url, margen?}
 let modo = "hoja";    // "hoja" o "dni" (anverso y reverso en una misma hoja A4)
 let dniAnverso = null; // canvas del anverso ya hecho, a la espera del reverso
+let fuente = null;    // archivo original de la foto en curso (para poder reeditar la hoja luego)
+let editando = null;  // indice de la hoja que se esta reeditando, o null si es una hoja nueva
 
 const editor = new EditorRecorte($("editor"));
 const filtroParalelo = new FiltroParalelo();
@@ -38,8 +41,9 @@ function mostrar(nombre) {
   for (const [k, v] of Object.entries(vistas)) v.hidden = k !== nombre;
 }
 
-async function abrir(archivo) {
+async function abrir(archivo, esquinas = null) {
   if (!archivo) return;
+  fuente = archivo;
   // imageOrientation respeta la rotacion EXIF de las fotos del movil.
   const mapa = await createImageBitmap(archivo, { imageOrientation: "from-image" });
   const f = Math.min(1, Math.sqrt(MAX_PIXELES / (mapa.width * mapa.height)));
@@ -50,7 +54,7 @@ async function abrir(archivo) {
   mapa.close();
   giro = 0;
   mostrar("editor");
-  editor.cargar(foto, marcoCompleto(foto.width, foto.height));
+  editor.cargar(foto, esquinas ?? marcoCompleto(foto.width, foto.height));
 }
 
 function pintar(img) {
@@ -84,15 +88,25 @@ function girar(paso) {
   if (ultimo) pintar(ultimo);
 }
 
-async function guardarHoja(lienzo, extra = {}) {
+async function guardarHoja(lienzo, extra = {}, indice = null) {
   const blob = await new Promise((r) => lienzo.toBlob(r, "image/jpeg", 0.92));
-  hojas.push({
+  const hoja = {
+    ...extra,
     jpeg: new Uint8Array(await blob.arrayBuffer()),
     ancho: lienzo.width,
     alto: lienzo.height,
     url: URL.createObjectURL(blob),
-    ...extra,
-  });
+  };
+  if (indice === null) hojas.push(hoja);
+  else {
+    URL.revokeObjectURL(hojas[indice].url);
+    hojas[indice] = hoja;
+  }
+}
+
+/** Lo necesario para volver a abrir una hoja en el recorte y el filtro (solo hojas sueltas). */
+function datosEdicion() {
+  return { fuente, esquinas: editor.obtener(), filtro, giro };
 }
 
 function copiaLienzo(origen) {
@@ -105,6 +119,15 @@ function copiaLienzo(origen) {
 
 async function anadirHoja() {
   const salida = $("resultado");
+  if (editando !== null) {
+    const i = editando;
+    await guardarHoja(salida, { edicion: datosEdicion() }, i);
+    editando = null;
+    pintarHojas();
+    mostrar("vacia");
+    visor.abrir(i);
+    return;
+  }
   if (modo === "dni" && !dniAnverso) {
     dniAnverso = copiaLienzo(salida); // falta el reverso
   } else if (modo === "dni") {
@@ -112,7 +135,7 @@ async function anadirHoja() {
     await guardarHoja(componerDni(dniAnverso, salida), { margen: 0 });
     dniAnverso = null;
   } else {
-    await guardarHoja(salida);
+    await guardarHoja(salida, { edicion: datosEdicion() });
   }
   pintarHojas();
   mostrar("vacia");
@@ -120,7 +143,7 @@ async function anadirHoja() {
 
 /** Textos y botones que dependen del modo (hoja o DNI) y del paso del DNI. */
 function pintarModo() {
-  const dni = modo === "dni";
+  const dni = modo === "dni" && editando === null;
   for (const b of document.querySelectorAll("[data-modo]")) b.setAttribute("aria-pressed", String(b.dataset.modo === modo));
   $("dni-estado").hidden = !dni;
   $("dni-cancelar").hidden = !dniAnverso;
@@ -129,7 +152,7 @@ function pintarModo() {
     : "Haz la foto del anverso (la cara con la foto).";
   const paso = dni ? (dniAnverso ? "DNI · Reverso" : "DNI · Anverso") : "";
   for (const p of document.querySelectorAll(".paso-dni")) { p.textContent = paso; p.hidden = !dni; }
-  $("anadir").textContent = !dni ? "Añadir al PDF" : dniAnverso ? "Añadir DNI al PDF" : "Siguiente: reverso";
+  $("anadir").textContent = editando !== null ? "Guardar cambios" : !dni ? "Añadir al PDF" : dniAnverso ? "Añadir DNI al PDF" : "Siguiente: reverso";
 }
 
 function cambiarModo(nuevo) {
@@ -164,9 +187,15 @@ function pintarHojas() {
   hojas.forEach((hoja, i) => {
     const li = document.createElement("li");
     li.className = "hoja";
+    const ver = document.createElement("button");
+    ver.type = "button";
+    ver.className = "hoja-ver";
+    ver.setAttribute("aria-label", `Ver la hoja ${i + 1} a pantalla completa`);
+    ver.addEventListener("click", () => visor.abrir(i));
     const img = document.createElement("img");
     img.src = hoja.url;
-    img.alt = `Hoja ${i + 1}`;
+    img.alt = "";
+    ver.append(img);
     const pie = document.createElement("div");
     pie.className = "hoja-pie";
     const num = document.createElement("span");
@@ -181,14 +210,10 @@ function pintarHojas() {
     botones.append(
       boton("←", `Mover la hoja ${i + 1} antes`, mover(-1), i === 0),
       boton("→", `Mover la hoja ${i + 1} después`, mover(1), i === n - 1),
-      boton("✕", `Quitar la hoja ${i + 1}`, () => {
-        URL.revokeObjectURL(hoja.url);
-        hojas.splice(i, 1);
-        pintarHojas();
-      }),
+      boton("✕", `Quitar la hoja ${i + 1}`, () => quitarHoja(i)),
     );
     pie.append(num, botones);
-    li.append(img, pie);
+    li.append(ver, pie);
     lista.append(li);
   });
 }
@@ -236,6 +261,7 @@ function aplicarFiltro() {
 
 for (const id of ["camara", "archivo"]) {
   $(id).addEventListener("change", (ev) => {
+    if (ev.target.files[0]) { editando = null; pintarModo(); } // una foto nueva no reemplaza la hoja en edicion
     abrir(ev.target.files[0]).catch((e) => alert(`No se pudo abrir la imagen: ${e.message}`));
     ev.target.value = "";
   });
@@ -261,6 +287,9 @@ $("volver").addEventListener("click", () => mostrar("editor"));
 
 /** Descarta la foto en curso (antes o despues de recortar) y vuelve a la lista de hojas del PDF. */
 function descartar() {
+  const reabrir = editando;
+  editando = null;
+  fuente = null;
   peticion++; // un filtro que aun este en marcha ya no se pinta
   foto = plano = ultimo = null;
   giro = 0;
@@ -271,6 +300,7 @@ function descartar() {
   $("estado").textContent = "";
   pintarHojas();
   mostrar("vacia");
+  if (reabrir !== null) visor.abrir(reabrir); // al editar, descartar solo cancela los cambios
 }
 $("descartar-recorte").addEventListener("click", descartar);
 $("descartar-resultado").addEventListener("click", descartar);
@@ -287,6 +317,75 @@ $("dni-cancelar").addEventListener("click", () => {
   pintarModo();
 });
 pintarModo();
+
+/* ------------------------------------------------------------ visor a pantalla completa */
+
+const visor = new Visor($("visor"), {
+  hojas: () => hojas,
+  alCambiar: (i) => { $("visor-editar").hidden = !hojas[i]?.edicion; },
+});
+
+function quitarHoja(i) {
+  URL.revokeObjectURL(hojas[i].url);
+  hojas.splice(i, 1);
+  pintarHojas();
+}
+
+/** Gira una hoja ya guardada un cuarto de vuelta (paso = 1 horario, -1 antihorario). */
+async function girarHoja(i, paso) {
+  const hoja = hojas[i];
+  const img = new Image();
+  img.src = hoja.url;
+  await img.decode();
+  const c = document.createElement("canvas");
+  c.width = img.naturalHeight;
+  c.height = img.naturalWidth;
+  const ctx = c.getContext("2d");
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate((paso * Math.PI) / 2);
+  ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+  const extra = { ...hoja };
+  if (extra.edicion) extra.edicion = { ...extra.edicion, giro: (extra.edicion.giro + paso + 4) % 4 };
+  await guardarHoja(c, extra, i);
+  pintarHojas();
+  visor.refrescar();
+}
+
+let girando = false;
+for (const [id, paso] of [["visor-girar-izq", -1], ["visor-girar-der", 1]]) {
+  $(id).addEventListener("click", () => {
+    if (girando) return;
+    girando = true;
+    girarHoja(visor.indice, paso)
+      .catch((e) => alert(`No se pudo girar la hoja: ${e.message}`))
+      .finally(() => { girando = false; });
+  });
+}
+
+$("visor-quitar").addEventListener("click", () => {
+  const i = visor.indice;
+  if (!confirm(`¿Quitar la hoja ${i + 1} del PDF?`)) return;
+  quitarHoja(i);
+  visor.ir(Math.min(i, hojas.length - 1));
+});
+
+$("visor-editar").addEventListener("click", async () => {
+  const i = visor.indice;
+  const e = hojas[i]?.edicion;
+  if (!e) return;
+  visor.cerrar();
+  try {
+    await abrir(e.fuente, e.esquinas);
+  } catch (err) {
+    alert(`No se pudo abrir la hoja: ${err.message}`);
+    return;
+  }
+  editando = i;
+  filtro = e.filtro;
+  giro = e.giro;
+  pintarModo();
+});
+
 $("vaciar").addEventListener("click", () => {
   if (!confirm(`¿Quitar las ${hojas.length} hojas del PDF?`)) return;
   for (const h of hojas) URL.revokeObjectURL(h.url);

@@ -99,6 +99,39 @@
     </section>
   </main>
 
+  <dialog id="visor" class="visor" aria-label="Hoja a pantalla completa">
+    <header class="visor-barra">
+      <button class="boton secundario icono visor-cerrar" type="button" aria-label="Cerrar" title="Cerrar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+      <h2 class="visor-titulo"></h2>
+      <span class="visor-hueco" aria-hidden="true"></span>
+    </header>
+    <div class="visor-zona">
+      <img class="visor-img" alt="" draggable="false">
+      <button class="visor-flecha visor-ant" type="button" aria-label="Hoja anterior" title="Hoja anterior">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+      </button>
+      <button class="visor-flecha visor-sig" type="button" aria-label="Hoja siguiente" title="Hoja siguiente">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+      </button>
+    </div>
+    <footer class="barra-inferior visor-acciones">
+      <div class="grupo">
+        <button id="visor-quitar" class="boton secundario icono" type="button" aria-label="Quitar esta hoja" title="Quitar esta hoja">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" /><path d="M9 7V4h6v3" /></svg>
+        </button>
+        <button id="visor-girar-izq" class="boton secundario icono" type="button" aria-label="Girar a la izquierda" title="Girar a la izquierda">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 1 1 1.9 8.2" /><path d="M4 3v6h6" /></svg>
+        </button>
+        <button id="visor-girar-der" class="boton secundario icono" type="button" aria-label="Girar a la derecha" title="Girar a la derecha">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9a8 8 0 1 0-1.9 8.2" /><path d="M20 3v6h-6" /></svg>
+        </button>
+      </div>
+      <button id="visor-editar" class="boton" type="button">Editar recorte y filtro</button>
+    </footer>
+  </dialog>
+
   <script type="module" src="src/app.js"></script>
 </body>
 </html>
